@@ -33,15 +33,25 @@ discovers, the machine wins.
 | `/gpfs/home/<project>/<user>` | dotfiles | 80 GB; never run from here (documented) |
 | `/gpfs/projects/<project>/<user>` | durable: code, images, venvs, results | quota varies: 1 TB on one allocation, 512 MB on another (measured) |
 | `/gpfs/scratch/<project>/<user>` | job I/O, logs | not backed up, purged; 1 to 2 TB (measured) |
+| `/gpfs/tapes/hpc/<group>` | long-term archive | reachable only from the transfer nodes; about 400 PB in total (documented: BSC course slides, 15 Dec 2026) |
 
 Training project seen on 15 Dec 2026 (`nct_406`): home `/gpfs/home/nct/<user>` (80 GB), projects and scratch
 250 GB each, group quotas. **measured**
 
 Job-local disk: `$TMPDIR` is `/scratch/tmp/<jobid>` on the node's NVMe, about 410 GB free on an ACC node, created per
-job and deleted at its end. **measured (15 Dec 2026)**
+job and deleted at its end. **measured (15 Dec 2026)** The course slides give 480 GB of local NVMe per GPU node.
+**documented (BSC course slides, 15 Dec 2026)**
 
 Commands: `bsc_project list`, `bsc_queues`, `bsc_quota`, `bsc_acct`, plus standard `squeue`, `sacct`,
 `sacctmgr show qos <name> format=Name,MaxWall,MaxSubmitPU`. **measured**
+
+`bsc_py_packages -n <package> --no-color` lists which modules already ship a Python package, with versions; without
+`-n` it prints only a header. Seen for `torch`: `anaconda/2023.07` 2.2.2, `python/3.14.7`/GCC 2.13.0+cu132,
+`python/3.12.1`/GCC 2.6.0.dev+cu126 (449 matches in all). **measured (15 Dec 2026)**
+
+`srun --jobid <id> --overlap nvidia-smi` (or `--overlap --pty bash`) runs a command inside a running job without
+stopping it. **documented (BSC course slides, 15 Dec 2026)** On a pending job it fails with "Unable to confirm
+allocation ... Job is pending execution". **measured (15 Dec 2026)**
 
 ## Nodes
 
