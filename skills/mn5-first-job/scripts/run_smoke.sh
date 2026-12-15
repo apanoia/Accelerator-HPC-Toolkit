@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # run_smoke.sh — the whole first loop, end to end: render, push, submit, wait, pull, verify.
-# Usage: scripts/run_smoke.sh [--dry-run]
+# Usage: scripts/run_smoke.sh [--dry-run | --yes]
+# Without --yes it renders the job, prints its #SBATCH lines and cost, and stops: show them to the human and
+# re-run with --yes once they approve. Even a half-CPU-hour job is spent from their allocation under their name.
 # Verdict is read from the ARTIFACT (smoke_result.json pulled back), not from an exit code.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; SKILL="$(cd "$HERE/.." && pwd)"
 source "$HERE/_env.sh"
-DRY=0; [[ "${1:-}" == "--dry-run" ]] && DRY=1
+DRY=0; YES=0
+case "${1:-}" in --dry-run) DRY=1 ;; --yes) YES=1 ;; "") ;; *) echo "usage: $0 [--dry-run | --yes]" >&2; exit 2 ;; esac
 BUILD="build"; mkdir -p "$BUILD"
 "$HERE/render.sh" "$SKILL/templates/smoke.sbatch" "$BUILD/smoke.sbatch"
 cp "$SKILL/scripts/smoke_job.py" "$BUILD/smoke_job.py"
@@ -15,6 +18,9 @@ if [[ $DRY -eq 1 ]]; then
 fi
 echo "== the job about to be submitted (4 cores, 5 min wall, debug queue) =="; grep -E "^#SBATCH" "$BUILD/smoke.sbatch"
 "$HERE/estimate_cost.sh" --cpus 4 --hours 0.084 | tail -3
+if [[ $YES -eq 0 ]]; then
+  echo "NOT SUBMITTED: show the job and cost above to the human; after their yes, re-run: scripts/run_smoke.sh --yes"; exit 0
+fi
 "$HERE/sync_push.sh" smoke "$BUILD/smoke.sbatch" "$BUILD/smoke_job.py"
 "$HERE/submit.sh" smoke smoke.sbatch --go
 JOB_ID="$(cat .last_job_id)"

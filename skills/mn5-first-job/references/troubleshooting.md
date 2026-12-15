@@ -50,4 +50,14 @@ Read the `.err` log first (`scripts/status.sh <job id>` lists it). Then find the
 | rsync exit 23 | a missing optional source | normal; check what did arrive |
 | `rsync: mkdir failed` | remote parent missing | `ssh ... mkdir -p` first (`sync_push.sh` does) |
 | rsync flag "unknown option" on a Mac | openrsync / rsync 2.6.9 | `brew install rsync` |
+| rsync to a transfer node stops printing; nothing moves | one GPFS directory hanging on that transfer node (seen once) | `ss -tni` idle and all acked? time `ls` of the target dir on the transfer node vs a login node; if only the transfer node hangs, finish through the login node and `md5sum -c` (lessons 13b) |
+| `QOSMaxSubmitJobPerUserLimit` when chaining with `--dependency` on `acc_debug` | the pending dependent job counts against debug's cap of 1 | submit the next step after the previous one ends, or chain on a non-debug QoS (lesson 51b) |
+| job pending `ReqNodeNotAvail, May be reserved for other job` on `acc_interactive` | `accinteractive` nodes unavailable (seen once; alone in the partition) | `squeue -p accinteractive -h`; if alone, cancel and resubmit with a training/production QoS, plus the reservation if any (lesson 51d) |
+| reservation "does not work" | reservation is bound to one partition and its accounts | `scontrol show reservation <name>`; pair `PartitionName=acc` with an `acc_*` QoS and the listed account (lesson 51c) |
+| `slurm_load_node: Access/permission denied` | `sinfo` refused on training accounts | use `squeue -p <partition>` and `scontrol show reservation` instead |
+| `module load` "worked" but the old Python still runs | `module load ... \| tail` ran in a pipeline subshell | load on its own line; redirect with `>/dev/null 2>&1` (lesson 22b) |
+| offline bundle download: `No matching distribution` for a pure-Python package | it is published as an sdist only | `pip wheel -w <bundle> <pkg>` on the laptop, re-run the download with `--find-links <bundle>` (lesson 25b) |
+| Jupyter tunnel URL does not load from a tablet / second device | `127.0.0.1` is that device, or the bound address is a VPN relay | forward in that device's SSH client to the laptop's `127.0.0.1:<port>`, or bind to the laptop's LAN address (lesson 68d) |
+| JupyterLab opens but the file panel is empty | listing is slow on home GPFS (seen: 47 s) | time `/api/contents` with the token; open `/lab/tree/<notebook>` directly; keep the notebook dir off home (lessons 19b, 68e) |
+| a short job runs minutes instead of seconds from `/gpfs/home` | home GPFS slow (seen once, cause not established) | run from projects or scratch; compare before changing code (lesson 19b) |
 | same fit, slightly different score on laptop vs cluster | machine numerics | decide on the cluster's number |

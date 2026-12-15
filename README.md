@@ -10,6 +10,14 @@ writes down. The rules here come from one startup's first two allocations (about
 tasks, 7,000 GPU-hours, June to October 2026) and from building this toolkit against the live machine. Each
 rule carries what actually happened (`skills/mn5-first-job/references/lessons.md`).
 
+> **This fork** (apanoia) adds what one day on a BSC AI Factory training account taught (15 Dec 2026): course
+> reservations and which QoS can use them, `acc_debug` and chained jobs, a stuck `acc_interactive`, a transfer node
+> hanging on one directory, slow home GPFS, password-only training accounts, offline wheels for sdist-only and
+> compiled packages, the module list of that day, and JupyterLab on a GPU node through a tunnel (new template
+> `jupyter.sbatch`). It also makes the smoke job wait for the human's yes like every other submission
+> (`run_smoke.sh --yes`). Entries from that day are dated 15 Dec 2026 and marked *seen once* where they were;
+> `TESTING.md` says which changes have not been run end to end.
+
 ## The lazy path
 
 Open Claude Code in an empty folder and paste:
@@ -91,8 +99,8 @@ What happens next, all driven by the agent:
 1. **Preflight.** It checks your laptop, proves the key login works (if not, it tells you exactly what to fix),
    reads your project, queues, quota and budget from the cluster, and writes them to `cluster.env` in your
    folder. It may ask you one question: which allocation to use, if you have several.
-2. **Smoke job.** It shows you the tiny job it is about to submit and its cost (a fraction of a CPU-hour), sends
-   it to the debug queue, waits a minute or two, pulls the result back, and shows you the file. You will see
+2. **Smoke job.** It shows you the tiny job it is about to submit and its cost (a fraction of a CPU-hour), waits
+   for your yes, sends it to the debug queue, waits a minute or two, pulls the result back, and shows you the file. You will see
    the compute node's name, `x86_64`, the CPUs that were yours, and "No devices found" for the GPU, which is
    expected (the smoke asks for none).
 3. It tells you what it needs from you for a real job: your script, its inputs, the packages it uses, and how
@@ -124,7 +132,7 @@ write to BSC support (for example to raise a tiny projects quota); the agent wil
 skills/mn5-first-job/
   SKILL.md        the procedure and the guardrails (the agent reads this first)
   scripts/        preflight, smoke loop, push/pull, submit, status, cost, image build, wheel bundle + venv install
-  templates/      job files (smoke, image smoke, single GPU, multi-GPU, CPU array), container.def + Dockerfile
+  templates/      job files (smoke, image smoke, single GPU, multi-GPU, CPU array, Jupyter), container.def + Dockerfile
   references/     lessons.md, bsc-marenostrum5.md, software-three-doors.md, troubleshooting.md, budget-and-queues.md
   TESTING.md      what has been run on which machine, with the job ids
 ```
@@ -133,7 +141,8 @@ skills/mn5-first-job/
 
 `skills/mn5-first-job/TESTING.md` is the only place that states what has been verified. As of 27 October 2026
 every row has been run on MareNostrum 5: from macOS, Linux and Windows (WSL2), from a machine with nothing
-preinstalled, and by an agent given nothing but this skill.
+preinstalled, and by an agent given nothing but this skill. Rows added by this fork on 15 Dec 2026 state plainly
+what was and was not run.
 
 ## Scope
 

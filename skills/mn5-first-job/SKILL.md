@@ -35,8 +35,8 @@ up, minutes or a day later. Everything it needs must be on GPFS before you submi
 
 ## Ask the human these before anything real (write the answers down)
 
-Steps 0 and 1 need none of these: preflight only reads, and the smoke costs under half a CPU-hour. Ask
-before Step 2, or as soon as the human is available.
+Steps 0 and 1 need none of these: preflight only reads, and the smoke costs under half a CPU-hour (it still needs
+the human's yes, like every submission). Ask before Step 2, or as soon as the human is available.
 
 1. Is there a ceiling on what this session may spend from the allocation? (preflight prints used/total khours
    and the expiry date; 1 khour = 1,000 CPU-hours = 50 GPU-hours here.)
@@ -54,12 +54,17 @@ before Step 2, or as soon as the human is available.
    ADD NEW SSH KEY) and the warning that the upload replaces the file; ask them to say "done"; re-run preflight.
    If still refused: passphrase without agent (`ssh-add`), wrong username, or the upload has not propagated yet
    (wait a minute).
+   **Password-only accounts** (training and course accounts, until 13 Jan 2027): never handle the password. Give
+   the human an SSH config block with `ControlMaster auto`, `ControlPath ~/.ssh/cm-%C` and `ControlPersist 4h` for the
+   login and transfer hosts, ask them to log in once in their own labelled terminal (one per host family), and reuse
+   that connection (lesson 4e). Never open a key-generation prompt next to a login prompt (lesson 4f).
 2. **WSL2 on Windows** (administrator PowerShell and a reboot). If you are on plain Windows (no `bash`, no `rsync`):
    stop; give them `wsl --install` in an administrator PowerShell, the reboot, opening "Ubuntu" from the Start
    menu, `sudo apt-get install -y rsync python3-pip`, and installing the agent inside that Ubuntu; continue from
    there.
 3. **The yes before anything real is submitted.** Show the job file, the cost, the share of the remaining budget
-   and the estimated start, then wait. The smoke (Step 1) is the one job that needs no yes.
+   and the estimated start, then wait. This includes the smoke (Step 1): `run_smoke.sh` stops after printing the
+   job and cost until it is re-run with `--yes`.
 
 ## Procedure
 
@@ -87,16 +92,17 @@ in the folder: module banners the login shell prints, not errors.
 ### Step 1. Smoke (prove the loop before any real software)
 
 ```
-scripts/run_smoke.sh
+scripts/run_smoke.sh          # prints the job and its cost, submits nothing
+scripts/run_smoke.sh --yes    # after the human has said yes to what was printed
 ```
 
 Renders `templates/smoke.sbatch`, prints the `#SBATCH` lines and the cost (4 cores, 5 minutes, under half
-a CPU-hour: that printed line is the cost check the guardrails ask for, and the smoke is the one job that
-needs no yes from the human), pushes a standard-library-only
+a CPU-hour: that printed line is the cost check the guardrails ask for). Without `--yes` it stops there: show
+both to the human and wait for their yes. With `--yes` it pushes a standard-library-only
 Python job, submits it on the debug queue, waits, pulls the result back, and declares `SMOKE_VERIFIED` only
 when `smoke_result.json` is on the laptop. `run_smoke.sh --dry-run` shows the rendered job without
 submitting. It can block up to 30 minutes if the queue is busy: run it in the background with a log in the working
-folder (`scripts/run_smoke.sh > run_smoke.log 2>&1 &`) and read the log when it ends.
+folder (`scripts/run_smoke.sh --yes > run_smoke.log 2>&1 &`) and read the log when it ends.
 If `submit.sh` refuses because your own earlier debug job is still queued (the debug queue holds one job per
 user), wait for it with `status.sh` and retry; never cancel it to make room.
 
@@ -151,12 +157,37 @@ in minutes). Values from `cluster.env` fill in by themselves; the rest you pass:
 | `single_gpu.sbatch` | `JOB_NAME`, `QOS` (`QOS_DEBUG` to test, `QOS_PROD` to run), `CPUS`, `WALLTIME` (HH:MM:SS), `SIF`, `ENTRYPOINT` (absolute, e.g. `/opt/app/src/train.py`), `ARGS` (may be empty) |
 | `multi_gpu_torchrun.sbatch` | the above plus `GPUS` (2-4), `RUN_ID` (one per training run, reused on resubmits), `CKPT_FLAG` (your script's checkpoint-dir flag, e.g. `--checkpoint-dir`, or empty) and `RESUME_FLAG` (e.g. `--resume`, or empty); the job appends its own checkpoint path |
 | `cpu_array.sbatch` | `JOB_NAME`, `QOS`, `CPUS` (per task), `WALLTIME`, `LAST` (last task index), `CONCURRENT`, `MANIFEST` (absolute), `ENTRYPOINT` (absolute), `ARGS`; `VENV_HASH` fills itself from `./.venv_hash` after `install_wheels.sh` |
+| `jupyter.sbatch` | `JOB_NAME`, `QOS`, `RESERVATION_LINE` (`#SBATCH --reservation=<name>` or `# (no reservation)`), `GPUS`, `CPUS` (= CORES_PER_GPU x GPUS), `WALLTIME`, `JUPYTER_MODULE` (e.g. `anaconda/2023.07`), `PORT` (e.g. 8888), `NOTEBOOK_DIR` (absolute, not under `/gpfs/home`) |
 
 - `templates/single_gpu.sbatch`: one GPU, one container, one entry point.
 - `templates/multi_gpu_torchrun.sbatch`: 2 to 4 GPUs on ONE node, requeue + resume from checkpoint. Only the run
   directory minus `checkpoints/` and `cache/` is copied to results: a final model must be written to the run
   directory itself, not under `checkpoints/` (which stays on purged scratch).
 - `templates/cpu_array.sbatch`: N independent CPU tasks from a manifest file; no GPU requested.
+- `templates/jupyter.sbatch`: JupyterLab on a GPU node for interactive work; see "Interactive notebook" below.
+
+**Reservations.** If the human has a course or planned-run reservation, read it first
+(`scontrol show reservation <name>`): it belongs to one partition and to listed accounts. Add
+`#SBATCH --reservation=<name>` only with a QoS of that partition (`acc_*` for `PartitionName=acc`); `acc_interactive`
+runs in its own partition and cannot use it (lessons 51c, 51d).
+
+### Interactive notebook (optional, after the smoke)
+
+For exploring results on a GPU rather than running unattended. Render `templates/jupyter.sbatch`, show the human
+the job and cost as for any job, submit on their yes, then:
+
+1. Wait for `RUNNING`, then read the URL Jupyter itself prints, never the port the script asked for:
+   `grep -hE 'http://127.0.0.1:[0-9]+/lab\?token=' <SCRATCH_DIR>/logs/<job name>-<id>.err | tail -1`, plus the node
+   from `squeue -j <id> -h -o %N`. Startup can take minutes on a busy day (lesson 19b).
+2. Tunnel through the login node. If a shared connection is open: `ssh -O forward -L 127.0.0.1:<port>:<node>:<port>
+   <login host>`; otherwise give the human `ssh -N -L <port>:<node>:<port> <user>@<login host>` for their own
+   terminal. Check it before handing over: the `/lab?token=` URL must answer 200 (`curl -s -o /dev/null -w '%{http_code}'`).
+3. Ask where the browser runs. If it is another device (a tablet), `127.0.0.1` means that device: have them forward
+   the port in that device's SSH client to the laptop's `127.0.0.1:<port>`, or, with their agreement, bind the
+   laptop forward to its LAN address (exposes the notebook to that network; the token is the only lock) (lesson 68d).
+4. The token in the URL is a credential: give it to the human only, never write it to a file in the repo.
+5. When they are done: `scancel <id>` on their yes (a notebook bills its GPU until the wall), then
+   `ssh -O cancel -L ...` with the same forward.
 
 Start every new job shape on the debug queue with a tiny input (one job at a time there: it allows a single
 submitted job per user, so a smoke and an image smoke go one after the other, and an array test there has one task).
@@ -203,6 +234,9 @@ The full list with what actually happened is `references/lessons.md`. The ones t
 8. Keep every cache off `$HOME` and set each one explicitly; container defaults resolve elsewhere.
 9. One directory per job and per task. Shared paths race on GPFS; `flock` does not help across nodes.
 10. The H100s on this system have 64 GB, not 80.
+11. On `acc_debug` a pending dependent job takes the one slot: chain steps by hand there, not with `--dependency`.
+12. A reservation works only with a QoS of its own partition; read `scontrol show reservation` first.
+13. Never `module load` inside a pipe; the load is lost in the subshell.
 
 ## Verification status
 
@@ -215,7 +249,7 @@ skill states a verification status; if a sentence here and that table disagree, 
   `status.sh`, `estimate_cost.sh`, `build_sif.sh`, `build_wheels.sh`, `install_wheels.sh` (laptop side; runs
   `install_wheels_remote.sh` on the login node), `smoke_job.py`
 - `templates/`: `smoke.sbatch`, `image_smoke.sbatch`, `single_gpu.sbatch`, `multi_gpu_torchrun.sbatch`,
-  `cpu_array.sbatch`, `container.def` + `Dockerfile` (same image, keep them in step), `requirements.example.txt`,
+  `cpu_array.sbatch`, `jupyter.sbatch`, `container.def` + `Dockerfile` (same image, keep them in step), `requirements.example.txt`,
   `ssh_config.example` (optional, for the human's own terminal; nothing in the procedure needs it)
 - `references/`: `lessons.md` (what happened, by class), `bsc-marenostrum5.md` (site facts, labelled
   measured / documented / unverified), `software-three-doors.md` (modules, wheels, images, per-OS builds),

@@ -5,6 +5,11 @@ Every entry below comes from a real incident in one startup's first two allocati
 from a manual. "Rule" is what to do; "Seen" is the evidence; "Fix" is what the team changed.
 Items marked *documented, not seen* are site guidance the team followed without ever triggering it.
 
+Entries dated **15 Dec 2026** come from a second source: one day on a BSC AI Factory training account
+(project `nct_406`, workshop reservation `WAPAIF`, password login, GPU partition, about 10 jobs), driven by hand
+over SSH rather than through this toolkit's scripts. Each is marked *seen once* where it was observed a single
+time and its cause is not established; treat those as warnings, not rules.
+
 ## Connect
 
 1. **Rule:** Key-based SSH only. Password prompts make unattended steps fail silently.
@@ -28,6 +33,16 @@ Items marked *documented, not seen* are site guidance the team followed without 
 4d. **Rule:** The remote login shell prints module banners on stderr for every non-interactive command. Capture stdout
     only, strip ANSI colours and terminal hyperlinks before parsing BSC command output.
     **Seen (27 Oct 2026):** the project code sat inside a colour escape sequence; a word-boundary regex missed it.
+4e. **Rule:** Training and workshop accounts can be password-only (no key in the portal yet). Do not script against
+    the password: let the human log in ONCE in a terminal with SSH connection sharing (`ControlMaster auto`,
+    `ControlPath`, `ControlPersist 4h`), then every scripted `ssh`/`rsync`/`ssh -O forward` reuses that socket with
+    no prompt. Each host family needs its own login (the shared connection to `alogin1` does not cover `transfer1`).
+    **Seen (15 Dec 2026):** a whole day of scripted submits, checks and an rsync ran over one human login to `alogin1`;
+    the first rsync to `transfer1` asked for the password again. *Not tested:* `preflight.sh` (which uses
+    `BatchMode=yes`) over such a shared socket; it should reuse it, since an existing master needs no authentication.
+4f. **Rule:** Keep the key-generation prompt and the login prompt in separate, labelled terminals.
+    **Seen (15 Dec 2026):** an `ssh-keygen` passphrase prompt in one pane was taken for the login prompt of an rsync in
+    the pane below it; the human cancelled the rsync, which was still at the host-key question.
 
 ## Transfer
 
@@ -51,6 +66,16 @@ Items marked *documented, not seen* are site guidance the team followed without 
 12. **Rule:** Pull study and state databases with results; they size the next round's wall time.
 13. **Rule:** Results are many small files. Batch the pulls.
     **Seen:** one pull was 13 GB in 59,735 files; 102 pulls totalled about 570 GB. The 200 GB transfer request was too low.
+13b. **Rule:** A push that stops printing is not necessarily slow upload. Check the TCP socket before waiting longer
+    (`ss -tni dst <transfer node IP>`: empty send queue and `bytes_acked` equal to `bytes_sent` minus retransmits
+    means the laptop has nothing left to send), then time a plain `ls` of the stuck directory from the transfer node
+    and from a login node. If only the transfer node hangs, stop the push, re-send the remainder through the login node
+    (same GPFS) and verify every file by checksum from the login node.
+    **Seen once (15 Dec 2026):** a 20-file, 46 MB rsync to `transfer1` stalled after the large file had fully arrived;
+    the socket was idle with everything acknowledged; `ls` of the target directory hung past a 15 s timeout on
+    `transfer1` while the same directory listed in 0.38 s from `alogin1` and another directory listed in 0.40 s from
+    `transfer1`. The remaining two files went through `alogin1`; `md5sum -c` then passed for 20 of 20. Cause not
+    established (one GPFS directory on one transfer node).
 
 ## Storage
 
@@ -69,6 +94,14 @@ Items marked *documented, not seen* are site guidance the team followed without 
     **Fix:** job-unique filenames.
 19. **Rule:** Keep caches off `$HOME` and set each cache variable explicitly.
     **Seen:** inside the container the hub cache resolved elsewhere, a pre-staged kernel was never found, the job died.
+19b. **Rule:** `/gpfs/home` can be slow enough to dominate a short job. Keep job inputs, outputs and tool state
+    (Jupyter runtime and data dirs, IPython, caches) off it, as lesson 69 says, and judge a slow first run against
+    the same job run from projects or scratch before blaming the code.
+    **Seen once (15 Dec 2026):** a dataset-split job run from `/gpfs/home/nct/<user>/HPC` took 2 min 31 s; the trainer's
+    run of the same script and data took 3 s. In the same session, JupyterLab paused 2 min 44 s just before writing its
+    cookie secret under `~/.local/share/jupyter/runtime`, and its file-listing API took 47 s for a 12-entry
+    directory in home. Cause not established: shared workshop load and home-directory GPFS are both candidates; the
+    team did not rerun from scratch to separate them.
 
 ## Environment and software
 
@@ -79,6 +112,11 @@ Items marked *documented, not seen* are site guidance the team followed without 
     Three submissions lost to module-chain mistakes.
 22. **Rule:** Hierarchical Python modules need their toolchain first (`module load intel mkl python/3.12.1`), then
     `unset PYTHONHOME PYTHONPATH`, or the module shadows your venv.
+22b. **Rule:** Never put `module load` inside a pipeline (`module load x | tail`). Each side of a pipe is a subshell;
+    the environment change dies with it and the next command still runs the system Python.
+    **Seen (15 Dec 2026):** after `module load python/3.14.7-gcc 2>&1 | tail -2`, `which python3` still said
+    `/usr/bin/python3` (3.9.21). Loaded on its own line, the module's `python3` is 3.14.7 with pip 26.2.1.
+    Redirect instead: `module load x >/dev/null 2>&1`.
 23. **Rule:** The container runtime is a module (`module load singularity/<ver>`), not on the default PATH.
     **Seen:** instant failure "execve(): singularity: No such file or directory".
 24. **Rule:** The site's module Python can have broken stdlib extensions.
@@ -88,6 +126,19 @@ Items marked *documented, not seen* are site guidance the team followed without 
     **Seen:** bundling on an ARM Mac silently dropped greenlet (marker names x86_64/aarch64, not arm64); install failed on
     the cluster with "No matching distribution". A GPU library's CUDA dependency was likewise absent.
     **Fix:** name such packages explicitly; install the GPU library with `--no-deps` in the CPU venv.
+25b. **Rule:** A dependency published only as a source distribution cannot enter a `--only-binary=:all:` bundle.
+    Build it into a wheel on the laptop (`pip wheel -w <bundle> <pkg>`), add it to the bundle, and re-run the
+    download with `--find-links <bundle>` so the resolver sees it.
+    **Seen (15 Dec 2026):** bundling a package with a `templates` extra stopped at `pybars3>=0.9.7` ("from versions:
+    none"); `pybars3` and its dependency `PyMeta3` exist on PyPI as sdists only. Built locally as pure-Python wheels,
+    the 71-wheel bundle (115 MB, cp314 manylinux_2_28) then installed offline with `--no-index`.
+25c. **Rule:** Compiled `manylinux_2_28_x86_64` wheels run on MN5 (RHEL 9.6, glibc 2.34) once the matching module
+    Python is loaded. Check the tag before building a container for a compiled wheel: `python -m pip debug --verbose`
+    on the login node lists the tags that Python accepts.
+    **Seen (15 Dec 2026):** a cp314 wheel with 796 compiled extension modules and another with 164 installed offline
+    into a `python/3.14.7-gcc` venv and every extension imported inside a job on an ACC node. The import failures that
+    did occur (15 of 164) were missing optional pure-Python dependencies, one of them undeclared in the package
+    metadata, not binary incompatibility.
 26. **Rule:** Key a cached venv on the wheel's content hash, not its filename.
     **Seen:** a package pinned at 0.1.0 kept its filename across rebuilds; the reinstall was skipped forever; a 702-task
     sweep died at config load leaving 702 zero-byte files.
@@ -194,6 +245,24 @@ Items marked *documented, not seen* are site guidance the team followed without 
     time; arrays and anything parallel go to the production QoS.
     **Seen (27 Oct 2026):** a 2-task array on `acc_debug` was rejected with `QOSMaxSubmitJobPerUserLimit`;
     `sacctmgr` shows `MaxSubmitPU 1, MaxJobsPU 1` for it and 366 for `acc_ehpc`.
+    **Seen again (15 Dec 2026):** a training job chained with `--dependency=afterok:<split job>` on `acc_debug` was
+    rejected at submit (`QOSMaxSubmitJobPerUserLimit`) because the split job held the one slot. A pending dependent job
+    counts against the cap: on `acc_debug`, submit the next step only after the previous one ends.
+51c. **Rule:** A reservation is bound to one partition and a list of accounts. Read it before using it:
+    `scontrol show reservation <name>` (fields `PartitionName`, `Accounts`, `StartTime`, `EndTime`, `Nodes`). Pair it
+    only with a QoS of that partition.
+    **Seen (15 Dec 2026):** the workshop reservation `WAPAIF` (15 ACC nodes, 09:00 to 19:00, account `nct_406`) had
+    `PartitionName=acc`. Jobs with `-q acc_training --reservation=WAPAIF` started within seconds (a 1-GPU test, and a
+    Jupyter job); the course email's example paired it with `gp_training` (CPU partition); participants reported the
+    reservation "failing for everybody". The `gp_training` pairing itself was not submitted by the team.
+51d. **Rule:** `acc_interactive` runs in its own partition (`accinteractive`), outside course reservations. If a job
+    there pends with `ReqNodeNotAvail`, check whether it is alone in the partition (`squeue -p accinteractive -h`);
+    if so it is not waiting behind anyone: cancel it and resubmit the same script with a production or training QoS
+    (and the reservation, if one exists).
+    **Seen once (15 Dec 2026):** a Jupyter job on `acc_interactive` pended with `ReqNodeNotAvail, May be reserved for
+    other job` as the only job in `accinteractive`; resubmitted with `-q acc_training --reservation=WAPAIF`, it ran on
+    a reserved node at once. `sinfo` is refused on training accounts (`slurm_load_node: Access/permission denied`),
+    so the node state itself could not be read.
 
 ## Budget
 
@@ -245,6 +314,31 @@ Items marked *documented, not seen* are site guidance the team followed without 
     **Seen:** a restart cleared a scratch clone with about 15 commits.
 68. **Rule:** Laptop and cluster numerics differ slightly. The decision number comes from the cluster.
     **Seen:** the same fit scored 0.2936 on ARM and 0.2853 on the cluster.
+
+## Interactive notebooks (Jupyter on a GPU node)
+
+68b. **Rule:** Read the URL Jupyter itself prints (`http://127.0.0.1:<port>/lab?token=...`) and build the tunnel from
+    that port and the job's node. A tunnel line echoed by the job script before Jupyter starts is a guess.
+    **Seen (15 Dec 2026):** the course's Jupyter script printed `ssh -L 8888:<node>:8888 <user>@alogin4.bsc.es` before
+    launching; `alogin4` is a BSC-staff-only login (per the same course's slides; not tested), and the port is only known once Jupyter has bound it (Jupyter
+    moves to the next free port when the requested one is taken). *Port drift itself not seen that day.*
+68c. **Rule:** With a shared SSH connection already open (lesson 4e), add the tunnel to it instead of opening a new
+    login: `ssh -O forward -L <bind>:<port>:<node>:<port> <host>`; remove it with `ssh -O cancel` and the same
+    `-L`. Test it before handing it to the human: `/api/status` without the token answers 403 and the `/lab?token=`
+    URL answers 200 when the tunnel reaches Jupyter.
+    **Seen (15 Dec 2026):** forwards added this way needed no password; 403 and 200 as above.
+68d. **Rule:** `127.0.0.1` in the URL means the device running the browser. If the human browses from another device
+    (a tablet, a second machine), either forward the port in that device's own SSH client to the laptop's
+    `127.0.0.1:<port>`, or bind the laptop's forward to its LAN address, which exposes the token-protected notebook to
+    that network: say so before doing it. Find the human's real device before choosing an address (`SSH_CLIENT` of
+    their terminal session); a VPN peer can be a relay, not the device.
+    **Seen (15 Dec 2026):** a forward bound to the laptop's WireGuard address never received the tablet's request: that
+    peer answered pings at about 150 ms, a remote relay, not the tablet. A local forward in the tablet's SSH client to
+    the laptop's `127.0.0.1:8888` worked.
+68e. **Rule:** A JupyterLab file panel that stays empty is a slow listing, not a missing directory. Query
+    `GET /api/contents?content=1` with the token and time it before suspecting the notebook directory; open a notebook
+    directly at `/lab/tree/<path>.ipynb` meanwhile.
+    **Seen once (15 Dec 2026):** the panel showed nothing; the API returned all 12 entries after 47 s (see 19b).
 
 ## Etiquette
 
