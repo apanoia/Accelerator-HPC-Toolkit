@@ -51,7 +51,9 @@ Commands: `bsc_project list`, `bsc_queues`, `bsc_quota`, `bsc_acct`, plus standa
 
 `srun --jobid <id> --overlap nvidia-smi` (or `--overlap --pty bash`) runs a command inside a running job without
 stopping it. **documented (BSC course slides, 15 Dec 2026)** On a pending job it fails with "Unable to confirm
-allocation ... Job is pending execution". **measured (15 Dec 2026)**
+allocation ... Job is pending execution". **measured (15 Dec 2026)** On a running job it worked: from `alogin1`,
+`srun --jobid <id> --overlap nvidia-smi --query-gpu=name,memory.used,utilization.gpu --format=csv` showed the job's
+H100 (rc 0). **measured (15 Dec 2026)**
 
 ## Nodes
 
