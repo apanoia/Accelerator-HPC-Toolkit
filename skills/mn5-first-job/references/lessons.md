@@ -102,6 +102,9 @@ time and its cause is not established; treat those as warnings, not rules.
     cookie secret under `~/.local/share/jupyter/runtime`, and its file-listing API took 47 s for a 12-entry
     directory in home. Cause not established: shared workshop load and home-directory GPFS are both candidates; the
     team did not rerun from scratch to separate them.
+    **Same day, later:** `templates/jupyter.sbatch`, with every Jupyter state directory on scratch and the notebook
+    directory in projects, started in 1.3 s (versus a 2 min 44 s pause in home) and its file listing answered in
+    0.07 s (versus 47 s). Different node and hour, one run each: consistent with home GPFS as the cause, not proof.
 
 ## Environment and software
 
@@ -321,7 +324,10 @@ time and its cause is not established; treat those as warnings, not rules.
     that port and the job's node. A tunnel line echoed by the job script before Jupyter starts is a guess.
     **Seen (15 Dec 2026):** the course's Jupyter script printed `ssh -L 8888:<node>:8888 <user>@alogin4.bsc.es` before
     launching; `alogin4` is a BSC-staff-only login (per the same course's slides; not tested), and the port is only known once Jupyter has bound it (Jupyter
-    moves to the next free port when the requested one is taken). *Port drift itself not seen that day.*
+    moves to the next free port when the requested one is taken).
+    **Seen (15 Dec 2026, `templates/jupyter.sbatch`, job 50169873):** on `as01r4b08` Jupyter logged "The port 8890
+    is already in use, trying another port" and served on 8891; a tunnel built from the requested port would have
+    reached someone else's server or nothing.
 68c. **Rule:** With a shared SSH connection already open (lesson 4e), add the tunnel to it instead of opening a new
     login: `ssh -O forward -L <bind>:<port>:<node>:<port> <host>`; remove it with `ssh -O cancel` and the same
     `-L`. Test it before handing it to the human: `/api/status` without the token answers 403 and the `/lab?token=`
