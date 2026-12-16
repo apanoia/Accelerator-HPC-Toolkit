@@ -42,6 +42,9 @@ baseline before reading results; walls sized from measured progress with margin.
 - Per-user submission cap (`sacctmgr show qos <qos> format=MaxSubmitPU`): counts every array task, pending or
   running. A send that would exceed it is rejected whole, and anything chained behind it aborts.
   `scripts/submit.sh` checks this before `--go`. Send in drained batches.
+- Group caps (`GrpTRES`, e.g. `node=16` on `acc_training`) are shared by all users of the QoS; a job held by one
+  shows `QOSGrpNodeLimit` and can wait hours (5 h 40 min seen, lessons 51e).
+- Short work (minutes per item) belongs in a few full jobs, one process per GPU, items in sequence (lessons 53b).
 - Array throttle `%K` limits running tasks, not queued ones. Use it to be a good neighbour.
 - `afterok` chains across arrays are brittle; one TIMEOUT blocks the chain forever. Resubmit by hand.
 

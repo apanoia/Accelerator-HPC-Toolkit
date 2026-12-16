@@ -266,6 +266,13 @@ time and its cause is not established; treat those as warnings, not rules.
     other job` as the only job in `accinteractive`; resubmitted with `-q acc_training --reservation=WAPAIF`, it ran on
     a reserved node at once. `sinfo` is refused on training accounts (`slurm_load_node: Access/permission denied`),
     so the node state itself could not be read.
+51e. **Rule:** A QoS can carry a group cap shared by everyone on it (`GrpTRES`, e.g. `node=16`), separate from
+    the per-user caps. Read it with `sacctmgr -n -P show qos <qos> format=Name,GrpTRES,MaxTRESPU,MaxJobsPU,MaxSubmitPU`
+    before promising a start time. A job held by it shows `QOSGrpNodeLimit` and `start=N/A`, and a training account
+    cannot see the other users' jobs that fill the cap.
+    **Seen (15-16 Dec 2026):** a 1-node, 4-GPU job on `acc_training` (`GrpTRES node=16`) waited 5 h 40 min
+    (submitted 20:56, started 02:37) for 7 minutes of work; `sbatch --test-only` had estimated a 25-minute wait. In the
+    same hour a 1-GPU job on `acc_debug` started in 1 s.
 
 ## Budget
 
@@ -274,6 +281,18 @@ time and its cause is not established; treat those as warnings, not rules.
 53. **Rule:** The spend is long multi-worker GPU searches, and a restart doubles it. Elapsed time bills, not wall.
     **Seen:** a 16-worker x 48 h chain ran twice; about 7,000 core-hours lost; a cancelled stale round burned about
     410 GPU-h. A 40-trial study ran 43 trials.
+53b. **Rule:** Many short trainings go in a few full jobs, not one job each. Per job, environment setup (venv install
+    from local wheels plus model copy to `$TMPDIR`) costs 60 to 80 s, and the queue can cost hours (51e). Run one
+    process per GPU that trains its items one after another with the model loaded once, all 4 GPUs of the node busy.
+    Running several trainings on the same GPU adds little once one already keeps it busy.
+    **Seen (15-16 Dec 2026), LoRA r16 on a 4B model, 8 examples, 3 epochs, one H100 64 GB:**
+    - 1 alone: 50.8 s, of which the trainer reported 40.4 s; peak 15.0 GB; GPU utilisation 81 %.
+    - 3 on one GPU: 136 s for all 3 (45.4 s each, about 11 % better); peak 44.9 GB; utilisation 98 %. A fourth would
+      not fit.
+    - 4 at once, one per GPU: 53.5 s; the trainer reported 37.0-37.3 s each, so the GPUs of a node did not slow each
+      other down.
+    - 12 at once, 3 per GPU: 141.9 s, i.e. 11.8 s of node time per adapter (about 300 per hour per node).
+    All 19 runs exited 0. The job's accounting showed `billing=160` for 4 GPUs and 80 CPUs.
 
 ## Failure and recovery
 
